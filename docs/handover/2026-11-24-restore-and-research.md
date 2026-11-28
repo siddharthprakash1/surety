@@ -18,7 +18,7 @@ Session: Claude Code on the Windows laptop, overnight 2026-11-24 (IST), while th
    call. The local bundle backup of `main` + this branch stays at
    `C:\Users\DELL\Documents\surety-backups\overnight-2026-11-16.bundle`.
 2. Unchanged from 2026-11-16: a Modal account for the Kev-4B fine-tune (its free monthly credit should cover it), a
-   supervisor key for H3 (now a free Groq key, see the 2026-11-27 addendum), the keyword decision for the critical
+   supervisor for H3 (done 2026-11-28 with a free Groq key, see that addendum), the keyword decision for the critical
    detector (now with research behind it, §Research).
 3. New, optional: whether ε should bound the joint rate P(act ∧ wrong) (today; ~1 in 4–5 autonomous actions may be wrong at ε = 0.05) or the error among acted steps (selective risk; research §2); and whether to adopt the two-tier detector (research §4).
 
@@ -208,3 +208,20 @@ about 200K tokens a day and 8K a minute. Cerebras's trial needs a card; OpenRout
   as too large; the run lists them and the paired analysis drops those rows (the 20b run lost 5 to Ollama errors).
 
 `uv run pytest -q`: 397 passed, 2 skipped.
+
+## Addendum 2026-11-28: H3 with gpt-oss-120b (done)
+
+The owner saved a free Groq key in `.env`; the run reached the daily token cap after 145 of 200 calls, died when the
+laptop was closed, and finished on resume the next day (199 of 200: one full-list prompt asked for 8,771 tokens against
+the 8K-a-minute cap). Rows: `artifacts/m1/h3_groq_120b.jsonl`; report `results/m1/h3_groq_120b.md`
+(`scripts/h3_report.py`, which also re-scores the 20b run on the same ids).
+
+- Every reply parsed (strict JSON); full list 0.586 vs set 0.566 accuracy at 20 % fewer prompt tokens per call (1,366
+  vs 1,710), latency ~1 s.
+- Scored as the live runner escalates (the full list again after NONE, 7 % of steps): 0.596 vs 0.586 accuracy (95 % CI
+  of the difference −0.061 to +0.091) and 5.7 % fewer tokens per step (95 % CI −16.8 % to +6.4 %). H3's accuracy
+  half holds (no loss detected; equivalence within ±5 points not shown at n = 99); its token half is small per step.
+- The same scoring on the 20b run: 64 % of steps asked again and the set cost 51 % more tokens, so that run said more
+  about free-text parsing than about the set.
+
+`uv run pytest -q`: 398 passed, 2 skipped.

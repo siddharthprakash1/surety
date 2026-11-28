@@ -3,7 +3,7 @@ import io
 import json
 from pathlib import Path
 
-from surety.eval.analyze import h3_table, select_escalated
+from surety.eval.analyze import h3_fallback, h3_table, select_escalated
 from surety.gate import SplitConformal
 from surety.supervise import MockSupervisor, RateLimited
 from surety.types import Instance
@@ -112,3 +112,15 @@ def test_offline_supervisor_stops_at_a_daily_cap_and_resumes(tmp_path):
     assert script.run([(_ROW, ["C", "A"])], {"x": _INST}, MockSupervisor("C"), out, log=log) is True
     assert [json.loads(x)["cond"] for x in out.read_text().splitlines()] == ["full", "set"]
     assert log.getvalue().endswith("2/2 calls saved\n")
+
+
+def test_h3_fallback_asks_again_with_the_full_list():
+    rows = [_res("full", True, id="a"), _res("set", True, id="a"),
+            _res("full", True, id="b"), _res("set", False, chosen=None, abstained=True, id="b"),
+            _res("full", False, chosen="o1", id="c"), _res("set", True, id="c"),
+            _res("full", False, chosen=None, id="d"), _res("set", False, chosen=None, id="d"),
+            _res("full", True, id="e")]  # unpaired: left out
+    out = h3_fallback(rows)
+    assert "n=4, asked again 0.500" in out and "acc full 0.500 vs set 0.750 (diff +0.250" in out
+    assert "full-only 0 / set-only 1, exact McNemar p=1.000" in out
+    assert "tokens per step full 1010 vs set 915 (-9.4%" in out

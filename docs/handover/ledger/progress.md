@@ -217,3 +217,9 @@ Ruling: a call waits out 429s while its waits total at most 900 s, else RateLimi
 Ruling: gpt-oss's reasoning level goes to Groq as a request field (`--param reasoning_effort=low`) and the prompt keeps "Reasoning: low"; `params` joins the resume check as None when unset, so earlier files still resume — cost if wrong: none for published numbers.
 Ruling: H3 on Groq keeps the 20b run's max_tokens 1024; its longest prompt (~8.1K tokens) cannot fit the free 8K-a-minute cap and two more come within 1,024 of it, so 1–3 full-list grounding calls are expected to fail as too large and leave the paired analysis — cost if wrong: H3's paired sample loses its longest prompts (n 97–99 of 100).
 Ruling: `--api-key-env NAME` falls back to a `NAME=value` line in the gitignored `.env`, read only when the variable is unset — cost if wrong: a free-tier key in plain text on the owner's disk.
+
+## 2026-11-28 (H3 with gpt-oss-120b)
+
+Ruling: H3 is scored two ways: per call (each condition asked once, as published) and as the live runner escalates (the set first, the full list again after NONE or no id, tokens over both calls), with row-bootstrap 95 % intervals (`h3_fallback`, `scripts/h3_report.py`) — cost if wrong: none; the per-call table is unchanged.
+Result: gpt-oss-120b on Groq (n = 99 paired): accuracy full 0.586, set 0.566 per call; as live 0.596 vs 0.586 (CI −0.061 to +0.091), tokens per step −5.7 % (CI −16.8 % to +6.4 %); prompt tokens per call −20 %. The 20b run scored as live: 64 % asked again, +51 % tokens.
+Ruling: the one too-large call (8,771 tokens requested against the free 8K-a-minute cap) stays out rather than re-run elsewhere or with a smaller answer budget — cost if wrong: H3's sample misses its longest full-list prompt (n 99 of 100).
