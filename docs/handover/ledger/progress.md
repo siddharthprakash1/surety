@@ -223,3 +223,8 @@ Ruling: `--api-key-env NAME` falls back to a `NAME=value` line in the gitignored
 Ruling: H3 is scored two ways: per call (each condition asked once, as published) and as the live runner escalates (the set first, the full list again after NONE or no id, tokens over both calls), with row-bootstrap 95 % intervals (`h3_fallback`, `scripts/h3_report.py`) — cost if wrong: none; the per-call table is unchanged.
 Result: gpt-oss-120b on Groq (n = 99 paired): accuracy full 0.586, set 0.566 per call; as live 0.596 vs 0.586 (CI −0.061 to +0.091), tokens per step −5.7 % (CI −16.8 % to +6.4 %); prompt tokens per call −20 %. The 20b run scored as live: 64 % asked again, +51 % tokens.
 Ruling: the one too-large call (8,771 tokens requested against the free 8K-a-minute cap) stays out rather than re-run elsewhere or with a smaller answer budget — cost if wrong: H3's sample misses its longest full-list prompt (n 99 of 100).
+
+## 2026-12-02 (Modal without a card)
+
+Ruling: no card on Modal (owner): Modal refuses every GPU type without a payment method (six tried, refused before any container started, nothing charged), so the M2 fine-tune, its scoring and H4 stay unrun until a payment method or another free GPU with bf16 — cost if wrong: M2 and H4 slip indefinitely.
+Ruling: the Modal launchers pin Modal's 2025.06 image builder (modal 1.5.5 refuses a new workspace's 2026.10 default); Kev's image built with it — cost if wrong: none; `MODAL_IMAGE_BUILDER_VERSION` still overrides.

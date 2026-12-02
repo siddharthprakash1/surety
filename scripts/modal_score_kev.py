@@ -13,6 +13,7 @@ Re-running a --name resumes it (offline_collect skips the rows already on the vo
 --run or plan is refused. --detach keeps a run going if this laptop sleeps or disconnects.
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -21,6 +22,8 @@ import modal
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "third_party" / "kev"))
 import modal_app as kev  # noqa: E402  (git clone https://github.com/jaredpalmer/kev third_party/kev)
+
+os.environ.setdefault("MODAL_IMAGE_BUILDER_VERSION", "2025.06")   # Kev's image builder (see modal_train_kev.py)
 
 ZERO_SHOT = "jaredpalmer/kev-4b@6cfce5c2fa4b4bd64026336ab649c5ca78857d52"   # modal_train_kev.py's INIT
 PORT = 8009

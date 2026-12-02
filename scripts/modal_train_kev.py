@@ -4,7 +4,7 @@ Kev's kev-finetune skill keeps kev.train's 384-token state default, which drops 
 --max_state 7552 (the released Kev-4B training length) with the recipe of scripts/train_kev.sh.
 
     uv run python scripts/make_kev_train.py                     # runs/kev_ft/{train,heldout}.jsonl from M2's training sites
-    uvx modal setup                                             # once; H100s need a payment method on the workspace
+    uvx modal setup                                             # once; every Modal GPU needs a payment method
     uvx --from modal==1.5.5 modal run scripts/modal_train_kev.py --max-steps 5          # smoke: a few minutes
     uvx --from modal==1.5.5 modal run --detach scripts/modal_train_kev.py --name webjev-v1   # full: 2 epochs, ~1-2 GPU h
 Names must be new. --detach keeps the run going if this laptop sleeps or disconnects (a LoRA run cannot resume).
@@ -25,6 +25,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "third_party" / "kev"))
 import modal_app as kev  # noqa: E402  (git clone https://github.com/jaredpalmer/kev third_party/kev)
 
+# Kev's image builds with Modal's 2025.06 image builder, the newest modal 1.5.5 accepts; a new workspace defaults to a
+# newer one, which this client refuses (VersionError). Read when the image is built; the variable still overrides.
+os.environ.setdefault("MODAL_IMAGE_BUILDER_VERSION", "2025.06")
 DATA = ROOT / "runs" / "kev_ft"
 app = modal.App("surety-kev-ft")
 out = modal.Volume.from_name("surety-kev-ft", create_if_missing=True)
