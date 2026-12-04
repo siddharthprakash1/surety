@@ -18,7 +18,7 @@ Session: Claude Code on the Windows laptop, overnight 2026-11-24 (IST), while th
    call. The local bundle backup of `main` + this branch stays at
    `C:\Users\DELL\Documents\surety-backups\overnight-2026-11-16.bundle`.
 2. Unchanged from 2026-11-16: GPUs for the Kev-4B fine-tune (2026-12-02: the Modal account exists, but Modal runs no
-   GPU without a payment method and the owner declined one, so M2 and H4 are parked; see that addendum), a
+   GPU without a payment method, so M2 and H4 wait for a paid GPU; see that addendum), a
    supervisor for H3 (done 2026-11-28 with a free Groq key, see that addendum), the keyword decision for the critical
    detector (now with research behind it, §Research).
 3. New, optional: whether ε should bound the joint rate P(act ∧ wrong) (today; ~1 in 4–5 autonomous actions may be wrong at ε = 0.05) or the error among acted steps (selective risk; research §2); and whether to adopt the two-tier detector (research §4).
@@ -189,7 +189,7 @@ low-risk, so the best possible variance cut is ~10 %. Not wired into the live ru
 
 ## Addendum 2026-11-27: supervisor on free API tiers
 
-The owner has no budget for a paid key, so H3 (and later H4) use free tiers. Groq's free plan (no card) serves
+H3 (and later H4) use free API tiers rather than a paid key. Groq's free plan (no card) serves
 `openai/gpt-oss-120b`, the larger sibling of the 20b model H3 used, with strict JSON answers; its caps are per model,
 about 200K tokens a day and 8K a minute. Cerebras's trial needs a card; OpenRouter's free list has no gpt-oss and allows
 50 requests a day without a purchase.
@@ -236,7 +236,7 @@ The owner's Modal workspace is logged in on this laptop (`~/.modal.toml`, approv
   2025.06, Kev's (`MODAL_IMAGE_BUILDER_VERSION`, still overridable); Kev's image built on Modal with it (~5 min).
 - Modal runs no GPU without a payment method: T4, L4, A10G, L40S, A100-80GB and H100 were each refused at function
   creation ("Please add a payment method to use <GPU> GPU functions"), before any container started, so nothing was
-  charged. The owner has no budget for a card, so the fine-tune, its scoring and H4 are parked. With a card, the
+  charged. Without a payment method, the fine-tune, its scoring and H4 are parked. With a card, the
   README's M2 commands run as written (estimate: ~$10–18 of Modal's $30 monthly credit, H100 at $0.001192/s).
 
 No-card GPUs elsewhere (third-party sources, unverified): Kaggle's free T4s/P100 lack bf16, which Kev's training uses;
