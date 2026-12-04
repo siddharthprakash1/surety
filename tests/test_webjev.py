@@ -1,4 +1,5 @@
 import json
+import random
 from collections import Counter
 
 import pyarrow as pa
@@ -7,10 +8,13 @@ import pytest
 
 from surety.eval.webjev import (
     compile_instance,
+    draw_spread,
     load_instances,
     make_plan,
+    make_spread_plan,
     option_id_and_label,
     site_split,
+    site_split3,
 )
 from surety.types import Instance
 
@@ -160,3 +164,73 @@ def test_make_plan_fills_from_other_type_when_short():
     plan = make_plan(insts, {i.site for i in insts}, set(), n_cal=10, n_test_in=0, n_test_shift=4)
     assert Counter(i.split("-")[0] for i in plan["cal"]) == {AP: 7, EG: 3}
     assert plan["test_shift"] == []
+
+
+def test_site_split3_is_disjoint_and_seeded():
+    insts = _synthetic(20, 2)
+    train, cal, held = site_split3(insts, 0.25, 0.25, seed=0)
+    assert (len(train), len(cal), len(held)) == (10, 5, 5)
+    assert not (train & cal or train & held or cal & held) and train | cal | held == {i.site for i in insts}
+    assert site_split3(list(reversed(insts)), 0.25, 0.25, seed=0) == (train, cal, held)
+    assert site_split3(insts, 0.25, 0.25, seed=1) != (train, cal, held)
+
+
+def test_draw_spread_takes_a_step_from_every_site_before_a_second():
+    big = [Instance(f"{t}-big-{k}", "big.com", t, "q", ["A: a"], 0, "", "", 0, "text") for t in (AP, EG) for k in range(50)]
+    insts = _synthetic(10, 2) + big
+    by_id = {i.id: i for i in insts}
+    sites = {i.site for i in insts}
+    for n, per_site in [(22, 1), (44, 2)]:
+        drawn = draw_spread(insts, sites, n, random.Random(0))
+        assert Counter(by_id[i].task_type for i in drawn) == {AP: n // 2, EG: n // 2}
+        assert set(Counter((by_id[i].site, by_id[i].task_type) for i in drawn).values()) == {per_site}
+    drawn = draw_spread(insts, sites, 60, random.Random(0))
+    assert Counter(by_id[i].site for i in drawn)["big.com"] == 20   # small sites give their 2 + 2, big.com the rest
+    assert draw_spread(list(reversed(insts)), sites, 44, random.Random(0)) == draw_spread(insts, sites, 44, random.Random(0))
+
+
+def test_make_spread_plan_splits_balanced_disjoint_and_spread():
+    insts = _synthetic(30, 6)
+    by_id = {i.id: i for i in insts}
+    train, cal_sites, held = site_split3(insts, 0.4, 0.3)
+    plan = make_spread_plan(insts, cal_sites, held, n_cal=30, n_test_in=20, n_test_shift=16)
+    for split, n in [("cal", 30), ("test_in", 20), ("test_shift", 16)]:
+        assert Counter(by_id[i].task_type for i in plan[split]) == {AP: n // 2, EG: n // 2}
+    assert not set(plan["cal"]) & set(plan["test_in"])
+    assert all(by_id[i].site in cal_sites for i in plan["cal"] + plan["test_in"])
+    assert all(by_id[i].site in held for i in plan["test_shift"])
+    assert max(Counter((by_id[i].site, by_id[i].task_type) for i in plan["test_shift"]).values()) == 1
+    assert max(Counter((by_id[i].site, by_id[i].task_type) for i in plan["cal"] + plan["test_in"]).values()) == 3
+    assert plan == make_spread_plan(list(reversed(insts)), cal_sites, held, 30, 20, 16)
+    assert plan != make_spread_plan(insts, cal_sites, held, 30, 20, 16, seed=1)
+    short = make_spread_plan(insts, set(sorted(cal_sites)[:1]), held, n_cal=12, n_test_in=8, n_test_shift=0)
+    assert (len(short["cal"]), len(short["test_in"])) == (7, 5)   # 12 steps on the one site, cut 60/40
+    for split in ("cal", "test_in", "test_shift"):   # types alternate, so a --limit keeps the balance
+        types = [by_id[i].task_type for i in plan[split]]
+        assert len(set(types[0::2])) == 1 and len(set(types[1::2])) == 1 and types[0] != types[1]
+
+
+def _hosts(n_sites, hosts_per_site, per_host, types=(AP, EG)):
+    return [Instance(f"{t}-{h}-{s}-{k}", f"h{h}.site{s}.com", t, "q", ["A: a"], 0, "", "", 0, "text")
+            for t in types for s in range(n_sites) for h in range(hosts_per_site) for k in range(per_host)]
+
+
+def test_site_split3_keeps_each_websites_hosts_together():
+    insts = _hosts(20, 3, 1)
+    train, cal, held = site_split3(insts, 0.25, 0.25, seed=0)
+    assert (len(train), len(cal), len(held)) == (30, 15, 15)
+    group_of = {h: g for g, hosts in (("train", train), ("cal", cal), ("held", held)) for h in hosts}
+    for s in range(20):
+        assert len({group_of[f"h{h}.site{s}.com"] for h in range(3)}) == 1
+    assert site_split3(insts, 0.25, 0.25, seed=0, key=lambda h: h) != (train, cal, held)   # by host, they scatter
+
+
+def test_draw_spread_spreads_over_websites_not_hosts():
+    wiki = [Instance(f"{t}-{lang}", f"{lang}.wikipedia.org", t, "q", ["A: a"], 0, "", "", 0, "text")
+            for t in (AP, EG) for lang in ("en", "de", "fr", "es", "it", "pt", "nl", "pl", "sv", "ja", "zh", "ru")]
+    insts = _synthetic(10, 2) + wiki
+    by_id = {i.id: i for i in insts}
+    drawn = draw_spread(insts, {i.site for i in insts}, 22, random.Random(0))
+    assert sum(by_id[i].site.endswith("wikipedia.org") for i in drawn) == 2   # one step of each type, as any website
+    by_host = draw_spread(insts, {i.site for i in insts}, 22, random.Random(0), key=lambda h: h)
+    assert sum(by_id[i].site.endswith("wikipedia.org") for i in by_host) > 2

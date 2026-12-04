@@ -1,4 +1,5 @@
 import json
+import math
 import random
 from pathlib import Path
 
@@ -238,4 +239,46 @@ def h3_table(rows) -> str:
     types = sorted({r["task_type"] for r in sets})
     per = ", ".join(f"{t} n={sum(r['task_type'] == t for r in sets)}" for t in types)
     cov = float(np.mean([r["gold_in_set"] for r in sets])) if sets else float("nan")
-    return table + f"\ngold_in_set (LAC coverage on the H3 sample): {cov:.3f}; paired n={len(paired)}; {per}\n"
+    # like for like: parse failures differ by condition, so compare on ids both conditions answered
+    ans = {c: {r["id"]: r["correct"] for r in rows if r["cond"] == c and r["chosen"] is not None} for c in ("full", "set")}
+    both = sorted(set(ans["full"]) & set(ans["set"]))
+    f, s = [ans["full"][i] for i in both], [ans["set"][i] for i in both]
+    b, c = sum(x and not y for x, y in zip(f, s)), sum(y and not x for x, y in zip(f, s))
+    acc = lambda v: f"{np.mean(v):.3f}" if v else "nan"  # noqa: E731
+    return (table + f"\ngold_in_set (LAC coverage on the H3 sample): {cov:.3f}; paired n={len(paired)}; {per}\n"
+            f"both answered n={len(both)}: acc full {acc(f)} / set {acc(s)}; discordant full-only {b} / set-only {c}; "
+            f"exact McNemar p={_mcnemar(b, c):.3f}\n")
+
+
+def _mcnemar(b: int, c: int) -> float:
+    """Exact two-sided McNemar (binomial) p-value on the discordant pairs."""
+    n = b + c
+    return min(1.0, 2 * sum(math.comb(n, k) for k in range(min(b, c) + 1)) / 2 ** n) if n else 1.0
+
+
+def h3_fallback(rows, n_boot: int = 2000, seed: int = 0) -> str:
+    """H3 as the live runner escalates: ask with the set, and when the reply is NONE or has no usable id, ask again with
+    the full list (loop/runner.py). Compared with asking with the full list once, on the rows both conditions ran;
+    tokens are prompt + completion over every call; 95 % intervals from a bootstrap over rows."""
+    first: dict[tuple, dict] = {}
+    for r in rows:
+        first.setdefault((r["id"], r["cond"]), r)
+    ids = sorted({i for i, c in first if c == "full"} & {i for i, c in first if c == "set"})
+    if not ids:
+        return "no paired rows\n"
+    full, sets = [first[(i, "full")] for i in ids], [first[(i, "set")] for i in ids]
+    tok = np.array([[f["prompt_tokens"] + f["completion_tokens"], s["prompt_tokens"] + s["completion_tokens"]]
+                    for f, s in zip(full, sets)], float)
+    again = np.array([s["chosen"] is None for s in sets])
+    acc_full = np.array([f["correct"] for f in full], float)
+    acc_set = np.where(again, acc_full, np.array([s["correct"] for s in sets], float))
+    tok_full, tok_set = tok[:, 0], tok[:, 1] + np.where(again, tok[:, 0], 0.0)
+    idx = np.random.default_rng(seed).integers(0, len(ids), (n_boot, len(ids)))
+    d_acc = np.percentile((acc_set - acc_full)[idx].mean(1), [2.5, 97.5])
+    d_tok = np.percentile(tok_set[idx].mean(1) / tok_full[idx].mean(1) - 1, [2.5, 97.5])
+    b, c = int(np.sum((acc_full == 1) & (acc_set == 0))), int(np.sum((acc_set == 1) & (acc_full == 0)))
+    return (f"set, then the full list on NONE or no id (as live): n={len(ids)}, asked again {again.mean():.3f}; "
+            f"acc full {acc_full.mean():.3f} vs set {acc_set.mean():.3f} (diff {acc_set.mean() - acc_full.mean():+.3f}, "
+            f"95% CI {d_acc[0]:+.3f} to {d_acc[1]:+.3f}; full-only {b} / set-only {c}, exact McNemar p={_mcnemar(b, c):.3f}); "
+            f"tokens per step full {tok_full.mean():.0f} vs set {tok_set.mean():.0f} "
+            f"({tok_set.mean() / tok_full.mean() - 1:+.1%}, 95% CI {d_tok[0]:+.1%} to {d_tok[1]:+.1%})\n")

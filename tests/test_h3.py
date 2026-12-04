@@ -1,9 +1,11 @@
 import importlib.util
+import io
+import json
 from pathlib import Path
 
-from surety.eval.analyze import h3_table, select_escalated
+from surety.eval.analyze import h3_fallback, h3_table, select_escalated
 from surety.gate import SplitConformal
-from surety.supervise import MockSupervisor
+from surety.supervise import MockSupervisor, RateLimited
 from surety.types import Instance
 
 
@@ -40,6 +42,13 @@ def test_h3_table_paired_conditions():
     assert t["set"]["acc_given_answer"] == "1.000" and t["set"]["acc_gold_in_set"] == "1.000"
     assert t["full"]["prompt_tok"] == "1000" and t["set"]["prompt_tok"] == "400"
     assert "H3 sample): 0.500; paired n=4; action_prediction n=4" in out
+    assert ("both answered n=2: acc full 1.000 / set 1.000; discordant full-only 0 / set-only 0; "
+            "exact McNemar p=1.000") in out
+
+
+def test_mcnemar_exact():
+    from surety.eval.analyze import _mcnemar
+    assert _mcnemar(5, 1) == 14 / 64 and _mcnemar(0, 0) == 1.0 and _mcnemar(3, 3) == 1.0
 
 
 def test_h3_table_legacy_null_counts_as_abstain():
@@ -68,13 +77,50 @@ def test_offline_supervisor_selects_proper_subsets():
         [r["id"] for r, _ in sel]
 
 
-def test_offline_supervisor_lists_set_in_page_order(tmp_path):
+def _script():
     spec = importlib.util.spec_from_file_location("h3", Path(__file__).parents[1] / "scripts/offline_supervisor.py")
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)
-    inst = Instance("x", "s", "action_prediction", "operation", ["A: a", "B: b", "C: c"], 0, "ctx", "q", 0, "text")
-    row = {"id": "x", "split": "test_in", "task_type": "action_prediction", "option_ids": ["A", "B", "C"],
-           "gold_id": "A"}
+    return script
+
+
+_INST = Instance("x", "s", "action_prediction", "operation", ["A: a", "B: b", "C: c"], 0, "ctx", "q", 0, "text")
+_ROW = {"id": "x", "split": "test_in", "task_type": "action_prediction", "option_ids": ["A", "B", "C"], "gold_id": "A"}
+
+
+def test_offline_supervisor_lists_set_in_page_order(tmp_path):
     sup = MockSupervisor("C")
-    script.run([(row, ["C", "A"])], {"x": inst}, sup, tmp_path / "h3.jsonl")
+    _script().run([(_ROW, ["C", "A"])], {"x": _INST}, sup, tmp_path / "h3.jsonl")
     assert sup.candidates == [None, ["A", "C"]]
+
+
+class _CappedAfter(MockSupervisor):
+    def __init__(self, n):
+        super().__init__("C")
+        self.n = n
+
+    def choose(self, state, candidate_ids=None):
+        if self.calls == self.n:
+            raise RateLimited(3600.0)
+        return super().choose(state, candidate_ids)
+
+
+def test_offline_supervisor_stops_at_a_daily_cap_and_resumes(tmp_path):
+    script, out, log = _script(), tmp_path / "h3.jsonl", io.StringIO()
+    assert script.run([(_ROW, ["C", "A"])], {"x": _INST}, _CappedAfter(1), out, log=log) is False
+    assert len(out.read_text().splitlines()) == 1 and "stopped: rate limited" in log.getvalue()
+    assert script.run([(_ROW, ["C", "A"])], {"x": _INST}, MockSupervisor("C"), out, log=log) is True
+    assert [json.loads(x)["cond"] for x in out.read_text().splitlines()] == ["full", "set"]
+    assert log.getvalue().endswith("2/2 calls saved\n")
+
+
+def test_h3_fallback_asks_again_with_the_full_list():
+    rows = [_res("full", True, id="a"), _res("set", True, id="a"),
+            _res("full", True, id="b"), _res("set", False, chosen=None, abstained=True, id="b"),
+            _res("full", False, chosen="o1", id="c"), _res("set", True, id="c"),
+            _res("full", False, chosen=None, id="d"), _res("set", False, chosen=None, id="d"),
+            _res("full", True, id="e")]  # unpaired: left out
+    out = h3_fallback(rows)
+    assert "n=4, asked again 0.500" in out and "acc full 0.500 vs set 0.750 (diff +0.250" in out
+    assert "full-only 0 / set-only 1, exact McNemar p=1.000" in out
+    assert "tokens per step full 1010 vs set 915 (-9.4%" in out
